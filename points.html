@@ -1105,7 +1105,7 @@ async function loadApp() {
   const show = (id) => document.getElementById(id).style.display = 'flex';
   const hide = (id) => document.getElementById(id).style.display = 'none';
 
-  if (role === 'member') {
+  if (role === 'member' || role === 'officer') {
     show('nav-submit'); show('nav-my-tx');
     hide('nav-pending'); hide('nav-all-tx'); hide('nav-actions');
     hide('mod-section'); hide('admin-section'); hide('admin-divider');
