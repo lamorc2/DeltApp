@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Vending — __BRAND_NAME__</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@400;600;700&family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,300;1,400&display=swap" rel="stylesheet">
+<style>
+:root {
+  --purple:#3D0C45;--purple-mid:#5C1F6B;--gold:#C9A84C;--gold-dim:#8A7235;
+  --dark:#0D0910;--dark-3:#1E1227;--surface:#1A0F21;
+  --border:rgba(201,168,76,0.18);--border-strong:rgba(201,168,76,0.38);
+  --text:#F0E8D0;--text-dim:#9A8E7A;--green:#4CAF7A;--red:#CF4A4A;
+  --radius:4px;--radius-lg:8px;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--dark);color:var(--text);font-family:'Crimson Pro',Georgia,serif;min-height:100vh}
+body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellipse at 50% 0%,color-mix(in srgb,var(--purple-mid) 28%,transparent) 0%,transparent 65%);pointer-events:none;z-index:0}
+.topbar{background:linear-gradient(180deg,var(--purple) 0%,#150D1A 100%);border-bottom:1px solid var(--border-strong);padding:0 2rem;height:60px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100}
+.topbar-brand{display:flex;align-items:center;gap:1rem}
+.topbar-symbol{font-family:'Cinzel Decorative',serif;font-size:1.4rem;color:var(--gold)}
+.topbar-title{font-family:'Cinzel',serif;font-size:.7rem;letter-spacing:.25em;color:var(--gold-dim);text-transform:uppercase}
+.topbar-nav-links{display:flex;gap:.5rem;position:absolute;left:50%;transform:translateX(-50%)}
+.topbar-nav-links a{font-family:'Cinzel',serif;font-size:.65rem;letter-spacing:.15em;color:var(--text-dim);text-decoration:none;padding:.35rem .8rem;border:1px solid var(--border);border-radius:4px}
+.topbar-nav-links a.active{color:var(--gold);border-color:var(--gold-dim);background:color-mix(in srgb,var(--gold) 12%,transparent)}
+.btn{display:inline-flex;align-items:center;gap:.5rem;padding:.65rem 1.2rem;font-family:'Cinzel',serif;font-size:.65rem;letter-spacing:.12em;text-transform:uppercase;cursor:pointer;border:none;border-radius:var(--radius);font-weight:600}
+.btn-sm{padding:.35rem .7rem;font-size:.55rem}
+.btn-ghost{background:transparent;color:var(--text-dim);border:1px solid var(--border)}
+.btn-gold{background:linear-gradient(135deg,var(--gold),var(--gold-dim));color:var(--dark);border:none}
+.content{position:relative;z-index:1;padding:2rem;max-width:1100px;margin:0 auto}
+.page-title{font-family:'Cinzel',serif;font-size:1.5rem;color:var(--gold);margin-bottom:.25rem}
+.page-subtitle{font-style:italic;color:var(--text-dim);margin-bottom:1.5rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:1.25rem}
+@media(max-width:900px){.grid{grid-template-columns:1fr}.topbar-nav-links{display:none}}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:1.25rem}
+.card h2{font-family:'Cinzel',serif;font-size:.75rem;letter-spacing:.15em;color:var(--gold);text-transform:uppercase;margin-bottom:1rem}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+th{font-family:'Cinzel',serif;font-size:.55rem;letter-spacing:.15em;color:var(--gold-dim);text-transform:uppercase;padding:.5rem;text-align:left}
+td{padding:.55rem .5rem;border-bottom:1px solid var(--border);vertical-align:middle}
+.form-row{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.75rem}
+.form-input{background:var(--dark-3);border:1px solid var(--border);color:var(--text);padding:.55rem .7rem;font-family:'Crimson Pro',serif;border-radius:var(--radius);min-width:0}
+.form-input:focus{outline:none;border-color:var(--gold)}
+label.mini{font-family:'Cinzel',serif;font-size:.5rem;letter-spacing:.12em;color:var(--gold-dim);text-transform:uppercase;display:block;margin-bottom:.25rem}
+.field{flex:1;min-width:110px}
+.badge{display:inline-block;padding:.15rem .45rem;border-radius:12px;font-size:.6rem;font-family:'Cinzel',serif}
+.badge-ok{background:rgba(76,175,122,.12);color:var(--green)}
+.badge-bad{background:rgba(207,74,74,.12);color:var(--red)}
+.badge-pend{background:rgba(201,168,76,.12);color:var(--gold)}
+#toast{position:fixed;top:1rem;right:1rem;z-index:9999}
+.toast{background:var(--surface);border:1px solid var(--border);padding:.7rem 1rem;border-radius:var(--radius);margin-bottom:.4rem}
+.toast.ok{border-left:3px solid var(--green)}.toast.err{border-left:3px solid var(--red)}
+.hint{font-size:.85rem;color:var(--text-dim);font-style:italic;margin-top:.5rem}
+.full{grid-column:1/-1}
+</style>
+<link rel="stylesheet" href="/theme.css">
+</head>
+<body class="admin-page">
+<div class="topbar">
+  <div class="topbar-brand">
+    <span class="topbar-symbol">__BRAND_LETTERS__</span>
+    <span class="topbar-title">Vending</span>
+  </div>
+  <div class="topbar-nav-links">
+    <a href="/">Portal</a>
+    <a href="/users">Users</a>
+    <a class="active" href="/vending">Vending</a>
+  </div>
+  <button class="btn btn-ghost btn-sm" onclick="logout()">Logout</button>
+</div>
+<div class="content">
+  <h1 class="page-title">House Vending</h1>
+  <p class="page-subtitle">Restock slots, set prices, and credit dollar tabs after Venmo or cash.</p>
+  <div class="grid">
+    <div class="card">
+      <h2>Credit house dollars</h2>
+      <div class="form-row">
+        <div class="field">
+          <label class="mini">Brother</label>
+          <select class="form-input" id="credit-user" style="width:100%"></select>
+        </div>
+        <div class="field" style="max-width:120px">
+          <label class="mini">Dollars</label>
+          <input class="form-input" id="credit-dollars" type="number" step="0.01" min="0.01" placeholder="5.00" style="width:100%">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label class="mini">Note</label>
+          <input class="form-input" id="credit-note" placeholder="Venmo from …" style="width:100%">
+        </div>
+        <button class="btn btn-gold" onclick="creditDollars()" style="align-self:flex-end">Credit tab</button>
+      </div>
+      <p class="hint">Stored as integer cents. Machine deducts this balance on dollar purchases.</p>
+    </div>
+    <div class="card">
+      <h2>Add / restock slot</h2>
+      <div class="form-row">
+        <div class="field" style="max-width:80px"><label class="mini">#</label><input class="form-input" id="slot-num" type="number" style="width:100%"></div>
+        <div class="field"><label class="mini">Name</label><input class="form-input" id="slot-name" style="width:100%"></div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label class="mini">Points price</label><input class="form-input" id="slot-pts" type="number" value="5" style="width:100%"></div>
+        <div class="field"><label class="mini">Cents price</label><input class="form-input" id="slot-cents" type="number" value="150" style="width:100%"></div>
+        <div class="field"><label class="mini">Qty</label><input class="form-input" id="slot-qty" type="number" value="6" style="width:100%"></div>
+        <div class="field"><label class="mini">GPIO</label><input class="form-input" id="slot-gpio" type="number" style="width:100%"></div>
+      </div>
+      <button class="btn btn-gold" onclick="createSlot()">Create slot</button>
+    </div>
+    <div class="card full">
+      <h2>Slots</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>Item</th><th>Pts</th><th>$</th><th>Qty</th><th>Pulse</th><th>GPIO</th><th>Active</th><th></th></tr></thead>
+          <tbody id="slots-body"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card full">
+      <h2>Recent purchases</h2>
+      <table>
+        <thead><tr><th>When</th><th>Brother</th><th>Item</th><th>Pay</th><th>Status</th></tr></thead>
+        <tbody id="purchases-body"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+async function api(path, opts={}) {
+  const r = await fetch(path, {
+    headers: {'Content-Type':'application/json', ...(opts.headers||{})},
+    ...opts,
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+function toast(msg, ok=true) {
+  const el = document.createElement('div');
+  el.className = 'toast ' + (ok ? 'ok' : 'err');
+  el.textContent = msg;
+  document.getElementById('toast').appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+function dollars(cents) {
+  return '$' + (Number(cents||0)/100).toFixed(2);
+}
+async function boot() {
+  const me = await fetch('/api/me').then(r => r.json());
+  if (!me.authenticated || me.role !== 'admin') {
+    location.href = '/points';
+    return;
+  }
+  await Promise.all([loadUsers(), loadSlots(), loadPurchases()]);
+}
+async function loadUsers() {
+  const users = await api('/api/vending/admin/users');
+  const sel = document.getElementById('credit-user');
+  sel.innerHTML = users.map(u =>
+    `<option value="${u.user_id}">${u.username} (${u.brotherhood_points} pts / ${dollars(u.dollar_balance)})</option>`
+  ).join('');
+}
+async function loadSlots() {
+  const slots = await api('/api/vending/admin/slots');
+  document.getElementById('slots-body').innerHTML = slots.map(s => `
+    <tr>
+      <td>${s.slot_number}</td>
+      <td>${s.name}</td>
+      <td>${s.price_points}</td>
+      <td>${dollars(s.price_cents)}</td>
+      <td><input class="form-input" style="width:70px" type="number" value="${s.quantity}" id="qty-${s.slot_id}"></td>
+      <td>${s.pulse_ms}ms</td>
+      <td>${s.gpio_channel ?? '—'}</td>
+      <td><span class="badge ${s.is_active ? 'badge-ok' : 'badge-bad'}">${s.is_active ? 'on' : 'off'}</span></td>
+      <td>
+        <button class="btn btn-ghost btn-sm" onclick="saveQty(${s.slot_id})">Save qty</button>
+        <button class="btn btn-ghost btn-sm" onclick="toggleSlot(${s.slot_id}, ${s.is_active ? 'false' : 'true'})">${s.is_active ? 'Disable' : 'Enable'}</button>
+      </td>
+    </tr>`).join('') || '<tr><td colspan="9">No slots yet</td></tr>';
+}
+async function loadPurchases() {
+  const rows = await api('/api/vending/admin/purchases');
+  document.getElementById('purchases-body').innerHTML = rows.map(p => {
+    const st = p.status === 'completed' ? 'badge-ok' : p.status === 'refunded' ? 'badge-bad' : 'badge-pend';
+    const pay = p.pay_with === 'points' ? `${p.amount_points} pts` : dollars(p.amount_cents);
+    return `<tr>
+      <td>${(p.created_at||'').toString().slice(0,19)}</td>
+      <td>${p.username}</td>
+      <td>#${p.slot_number} ${p.item_name}</td>
+      <td>${pay}</td>
+      <td><span class="badge ${st}">${p.status}</span></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="5">No purchases yet</td></td></tr>';
+}
+async function creditDollars() {
+  try {
+    const dollarsVal = parseFloat(document.getElementById('credit-dollars').value);
+    if (!(dollarsVal > 0)) throw new Error('Enter a positive dollar amount');
+    const cents = Math.round(dollarsVal * 100);
+    await api('/api/vending/admin/credit', {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: parseInt(document.getElementById('credit-user').value, 10),
+        cents,
+        note: document.getElementById('credit-note').value,
+      }),
+    });
+    toast('Tab credited');
+    document.getElementById('credit-dollars').value = '';
+    await loadUsers();
+  } catch (e) { toast(e.message, false); }
+}
+async function createSlot() {
+  try {
+    await api('/api/vending/admin/slots', {
+      method: 'POST',
+      body: JSON.stringify({
+        slot_number: parseInt(document.getElementById('slot-num').value, 10),
+        name: document.getElementById('slot-name').value,
+        price_points: parseInt(document.getElementById('slot-pts').value || '0', 10),
+        price_cents: parseInt(document.getElementById('slot-cents').value || '0', 10),
+        quantity: parseInt(document.getElementById('slot-qty').value || '0', 10),
+        gpio_channel: document.getElementById('slot-gpio').value,
+      }),
+    });
+    toast('Slot created');
+    await loadSlots();
+  } catch (e) { toast(e.message, false); }
+}
+async function saveQty(id) {
+  try {
+    const quantity = parseInt(document.getElementById('qty-' + id).value, 10);
+    await api('/api/vending/admin/slots/' + id, {method:'PUT', body: JSON.stringify({quantity})});
+    toast('Quantity saved');
+  } catch (e) { toast(e.message, false); }
+}
+async function toggleSlot(id, active) {
+  try {
+    await api('/api/vending/admin/slots/' + id, {method:'PUT', body: JSON.stringify({is_active: active})});
+    await loadSlots();
+  } catch (e) { toast(e.message, false); }
+}
+async function logout() {
+  await fetch('/api/logout', {method:'POST'});
+  location.href = '/points';
+}
+boot().catch(e => toast(e.message, false));
+</script>
+</body>
+</html>

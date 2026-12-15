@@ -45,7 +45,14 @@ Key Features:
 -Daily Task Tracking + Assignment
 -Budget Requests + Tracking
 -Point Leaderboard 
--Random Brother Wheel 
+-Random Brother Wheel
+-Vending machine API + house dollar tab (feature branch `cursor/vending-machine-api-93c6` — do not merge to production until staging is verified)
+
+### Vending (feature branch)
+
+Set `VENDING_MACHINE_KEY` in the environment. The Pi kiosk sends it as `X-Machine-Key`.
+Admin UI: `/vending` (admin login). Machine endpoints live under `/api/vending/*`.
+Deploy this branch to Railway **staging** only until the house pilot passes. 
 
 About the Author: 
 	

@@ -366,6 +366,14 @@ def init_db():
         conn.commit()
     conn.close()
 
+    # Vending schema (dollar_balance + slots/purchases). Separate connection;
+    # never blocks existing brotherhood features if something fails.
+    try:
+        from vending import ensure_vending_schema
+        ensure_vending_schema(get_db, execute, fetchone, fetchall, DATABASE_URL)
+    except Exception as e:
+        print(f'vending schema init skipped/failed: {e}')
+
 def hash_pw(pw):
     return generate_password_hash(str(pw or ''))
 
@@ -667,7 +675,12 @@ def api_me():
     if 'user_id' not in session:
         return jsonify({'authenticated': False, 'bug_reports': False})
     conn = get_db()
-    user = fetchone(conn, "SELECT user_id, username, email, role, brotherhood_points FROM users WHERE user_id=?", (session['user_id'],))
+    user = fetchone(
+        conn,
+        "SELECT user_id, username, email, role, brotherhood_points, "
+        "COALESCE(dollar_balance, 0) as dollar_balance FROM users WHERE user_id=?",
+        (session['user_id'],),
+    )
     conn.close()
     if user:
         return jsonify({
@@ -729,7 +742,12 @@ def bug_report_js():
 @admin_required
 def api_get_users():
     conn = get_db()
-    users = fetchall(conn, "SELECT user_id, username, email, role, brotherhood_points, is_active, created_at FROM users ORDER BY brotherhood_points DESC")
+    users = fetchall(
+        conn,
+        "SELECT user_id, username, email, role, brotherhood_points, "
+        "COALESCE(dollar_balance, 0) as dollar_balance, is_active, created_at "
+        "FROM users ORDER BY brotherhood_points DESC",
+    )
     conn.close()
     return jsonify(ser(users))
 
@@ -1952,6 +1970,29 @@ def dailies_get_members():
     return jsonify(users)
 
 
+# Vending machine routes (feature branch — keep off production until merged)
+from vending import register_vending
+register_vending(
+    app,
+    get_db=get_db,
+    execute=execute,
+    fetchone=fetchone,
+    fetchall=fetchall,
+    ser=ser,
+    login_required=login_required,
+    admin_required=admin_required,
+    admin_page_required=admin_page_required,
+    setup_gate=setup_gate,
+    sanitize_text=sanitize_text,
+    log_audit=log_audit,
+    _read_html=_read_html,
+    DATABASE_URL=DATABASE_URL,
+    check_pw=check_pw,
+    is_legacy_hash=is_legacy_hash,
+    hash_pw=hash_pw,
+)
+
+
 init_db()
 
 if __name__ == '__main__':
@@ -1965,6 +2006,7 @@ if __name__ == '__main__':
     print(f"  → Dailies:      http://localhost:5000/dailies")
     print(f"  → Setup:        http://localhost:5000/setup")
     print(f"  → Users:        http://localhost:5000/users")
+    print(f"  → Vending:      http://localhost:5000/vending")
     print(f"  → Archive:      http://localhost:5000/archive")
     print(f"  → Archives:     http://localhost:5000/archives")
     print(f"  → Default login: admin / admin123")
