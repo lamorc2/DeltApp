@@ -69,8 +69,20 @@ label.mini{font-family:'Cinzel',serif;font-size:.5rem;letter-spacing:.12em;color
 </div>
 <div class="content">
   <h1 class="page-title">House Vending</h1>
-  <p class="page-subtitle">Restock slots, set prices, and credit dollar tabs after Venmo or cash.</p>
+  <p class="page-subtitle">Restock slots, set prices, credit dollar tabs, and issue 4-digit machine PINs.</p>
   <div class="grid">
+    <div class="card full">
+      <h2>Machine PINs</h2>
+      <p class="hint" style="margin-top:0;margin-bottom:.75rem">Brothers enter a 4-digit PIN on the kiosk (no username/password). Generate all missing PINs, copy the list once, then hand them out.</p>
+      <div class="form-row" style="margin-bottom:1rem">
+        <button class="btn btn-gold" onclick="generateMissingPins()">Generate missing PINs</button>
+      </div>
+      <div id="pin-reveal" class="hint" style="display:none;white-space:pre-wrap;background:var(--dark-3);padding:.75rem;border-radius:4px;margin-bottom:1rem;border:1px solid var(--border)"></div>
+      <table>
+        <thead><tr><th>Brother</th><th>Tab</th><th>PIN</th><th></th></tr></thead>
+        <tbody id="pins-body"></tbody>
+      </table>
+    </div>
     <div class="card">
       <h2>Credit house dollars</h2>
       <div class="form-row">
@@ -159,6 +171,47 @@ async function loadUsers() {
   sel.innerHTML = users.map(u =>
     `<option value="${u.user_id}">${u.username} (${u.brotherhood_points} pts / ${dollars(u.dollar_balance)})</option>`
   ).join('');
+  document.getElementById('pins-body').innerHTML = users.map(u => `
+    <tr>
+      <td>${u.username}</td>
+      <td>${dollars(u.dollar_balance)} · ${u.brotherhood_points} pts</td>
+      <td><span class="badge ${u.has_pin ? 'badge-ok' : 'badge-bad'}">${u.has_pin ? 'set' : 'missing'}</span></td>
+      <td>
+        <button class="btn btn-ghost btn-sm" onclick="resetPin(${u.user_id}, '${u.username}')">${u.has_pin ? 'Reset PIN' : 'Make PIN'}</button>
+        ${u.has_pin ? `<button class="btn btn-ghost btn-sm" onclick="clearPin(${u.user_id})">Clear</button>` : ''}
+      </td>
+    </tr>`).join('');
+}
+async function resetPin(uid, username) {
+  try {
+    const d = await api('/api/vending/admin/users/' + uid + '/pin', {method:'POST', body:'{}'});
+    const box = document.getElementById('pin-reveal');
+    box.style.display = 'block';
+    box.textContent = `${username}: ${d.pin}\n(copy now — not shown again)`;
+    toast('PIN ready for ' + username);
+    await loadUsers();
+  } catch (e) { toast(e.message, false); }
+}
+async function clearPin(uid) {
+  try {
+    await api('/api/vending/admin/users/' + uid + '/pin', {method:'DELETE'});
+    toast('PIN cleared');
+    await loadUsers();
+  } catch (e) { toast(e.message, false); }
+}
+async function generateMissingPins() {
+  try {
+    const d = await api('/api/vending/admin/pins/generate-missing', {method:'POST', body:'{}'});
+    const box = document.getElementById('pin-reveal');
+    box.style.display = 'block';
+    if (!d.created.length) {
+      box.textContent = 'Everyone already has a PIN.';
+    } else {
+      box.textContent = d.created.map(x => `${x.username}: ${x.pin}`).join('\n');
+    }
+    toast(`Created ${d.created.length} PIN(s)`);
+    await loadUsers();
+  } catch (e) { toast(e.message, false); }
 }
 async function loadSlots() {
   const slots = await api('/api/vending/admin/slots');

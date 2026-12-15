@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import hmac
 import os
+import random
+import re
 from functools import wraps
 
 from flask import jsonify, request, session
@@ -14,6 +16,12 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 DEFAULT_PULSE_MS = 350
 TOKEN_MAX_AGE = 15 * 60  # 15 minutes on the kiosk
 VEND_ACK_TIMEOUT_S = 60
+PIN_RE = re.compile(r'^\d{4}$')
+# Avoid trivial PINs brothers will guess
+BLOCKED_PINS = {
+    '0000', '1111', '2222', '3333', '4444', '5555', '6666', '7777', '8888', '9999',
+    '1234', '4321', '0123', '9876',
+}
 
 
 def _machine_key_configured():
@@ -112,6 +120,13 @@ def ensure_vending_schema(get_db, execute, fetchone, fetchall, DATABASE_URL):
         if DATABASE_URL:
             conn.rollback()
 
+    try:
+        execute(conn, 'ALTER TABLE users ADD COLUMN vending_pin_hash TEXT')
+        conn.commit()
+    except Exception:
+        if DATABASE_URL:
+            conn.rollback()
+
     # Seed demo slots once
     row = fetchone(conn, 'SELECT COUNT(*) as cnt FROM vending_slots')
     if row and int(row['cnt'] or 0) == 0:
@@ -189,6 +204,45 @@ def register_vending(app, *, get_db, execute, fetchone, fetchall, ser, login_req
             out['gpio_channel'] = row['gpio_channel']
         return out
 
+    def _normalize_pin(raw) -> str | None:
+        pin = sanitize_text(raw, '')
+        if not PIN_RE.match(pin):
+            return None
+        return pin
+
+    def _pin_taken(conn, pin: str, exclude_user_id=None) -> bool:
+        rows = fetchall(
+            conn,
+            'SELECT user_id, vending_pin_hash FROM users '
+            'WHERE vending_pin_hash IS NOT NULL AND is_active=true',
+        )
+        for row in rows:
+            if exclude_user_id is not None and int(row['user_id']) == int(exclude_user_id):
+                continue
+            if row['vending_pin_hash'] and check_pw(pin, row['vending_pin_hash']):
+                return True
+        return False
+
+    def _generate_unique_pin(conn, exclude_user_id=None) -> str:
+        for _ in range(200):
+            pin = f'{random.randint(0, 9999):04d}'
+            if pin in BLOCKED_PINS:
+                continue
+            if not _pin_taken(conn, pin, exclude_user_id=exclude_user_id):
+                return pin
+        raise RuntimeError('Could not allocate a unique PIN')
+
+    def _find_user_by_pin(conn, pin: str):
+        rows = fetchall(
+            conn,
+            'SELECT user_id, username, role, brotherhood_points, dollar_balance, vending_pin_hash '
+            'FROM users WHERE is_active=true AND vending_pin_hash IS NOT NULL',
+        )
+        for row in rows:
+            if check_pw(pin, row['vending_pin_hash']):
+                return row
+        return None
+
     # ------------------------------------------------------------------
     # Machine API
     # ------------------------------------------------------------------
@@ -197,24 +251,35 @@ def register_vending(app, *, get_db, execute, fetchone, fetchall, ser, login_req
     @machine_required
     def vending_login():
         data = request.json or {}
+        pin = _normalize_pin(data.get('pin'))
         username = sanitize_text(data.get('username'), '')[:80]
         pw = data.get('password', '')
-        if not username or not pw:
-            return jsonify({'error': 'Username and password required'}), 400
+
         conn = get_db()
-        user = fetchone(
-            conn,
-            'SELECT user_id, username, role, password_hash, brotherhood_points, dollar_balance, is_active '
-            'FROM users WHERE username=? AND is_active=true',
-            (username,),
-        )
-        if not (user and check_pw(pw, user['password_hash'])):
+        user = None
+        if pin:
+            user = _find_user_by_pin(conn, pin)
+            if not user:
+                conn.close()
+                return jsonify({'error': 'Invalid PIN'}), 401
+        elif username and pw:
+            user = fetchone(
+                conn,
+                'SELECT user_id, username, role, password_hash, brotherhood_points, dollar_balance, is_active '
+                'FROM users WHERE username=? AND is_active=true',
+                (username,),
+            )
+            if not (user and check_pw(pw, user['password_hash'])):
+                conn.close()
+                return jsonify({'error': 'Invalid credentials'}), 401
+            if is_legacy_hash(user['password_hash']):
+                execute(conn, 'UPDATE users SET password_hash=? WHERE user_id=?',
+                        (hash_pw(pw), user['user_id']))
+                conn.commit()
+        else:
             conn.close()
-            return jsonify({'error': 'Invalid credentials'}), 401
-        if is_legacy_hash(user['password_hash']):
-            execute(conn, 'UPDATE users SET password_hash=? WHERE user_id=?',
-                    (hash_pw(pw), user['user_id']))
-            conn.commit()
+            return jsonify({'error': 'Enter your 4-digit PIN'}), 400
+
         conn.close()
         token = _issue_token(user['user_id'])
         log_audit(user['user_id'], 'VEND_LOGIN', f"Kiosk login {user['username']}")
@@ -591,11 +656,111 @@ def register_vending(app, *, get_db, execute, fetchone, fetchall, ser, login_req
         conn = get_db()
         rows = fetchall(
             conn,
-            '''SELECT user_id, username, role, brotherhood_points, dollar_balance, is_active
+            '''SELECT user_id, username, role, brotherhood_points, dollar_balance, is_active,
+                      vending_pin_hash
                FROM users WHERE is_active=true ORDER BY username''',
         )
         conn.close()
-        return jsonify(ser([dict(r) for r in rows]))
+        out = []
+        for r in rows:
+            d = dict(r)
+            d['has_pin'] = bool(d.pop('vending_pin_hash', None))
+            out.append(d)
+        return jsonify(ser(out))
+
+    @app.route('/api/vending/admin/users/<int:uid>/pin', methods=['POST'])
+    @login_required
+    @admin_required
+    def admin_set_pin(uid):
+        """Generate or set a unique 4-digit vending PIN. Returns plaintext once."""
+        data = request.json or {}
+        conn = get_db()
+        user = fetchone(
+            conn,
+            'SELECT user_id, username FROM users WHERE user_id=? AND is_active=true',
+            (uid,),
+        )
+        if not user:
+            conn.close()
+            return jsonify({'error': 'User not found'}), 404
+
+        raw = data.get('pin')
+        if raw in (None, ''):
+            try:
+                pin = _generate_unique_pin(conn, exclude_user_id=uid)
+            except RuntimeError as e:
+                conn.close()
+                return jsonify({'error': str(e)}), 500
+        else:
+            pin = _normalize_pin(raw)
+            if not pin:
+                conn.close()
+                return jsonify({'error': 'PIN must be exactly 4 digits'}), 400
+            if pin in BLOCKED_PINS:
+                conn.close()
+                return jsonify({'error': 'Choose a less obvious PIN'}), 400
+            if _pin_taken(conn, pin, exclude_user_id=uid):
+                conn.close()
+                return jsonify({'error': 'That PIN is already assigned'}), 409
+
+        execute(conn, 'UPDATE users SET vending_pin_hash=? WHERE user_id=?', (hash_pw(pin), uid))
+        conn.commit()
+        conn.close()
+        log_audit(session['user_id'], 'VEND_PIN_SET', f"{user['username']}")
+        return jsonify({
+            'success': True,
+            'user_id': uid,
+            'username': user['username'],
+            'pin': pin,
+            'note': 'Show this PIN to the brother once. It is not stored in plaintext.',
+        })
+
+    @app.route('/api/vending/admin/users/<int:uid>/pin', methods=['DELETE'])
+    @login_required
+    @admin_required
+    def admin_clear_pin(uid):
+        conn = get_db()
+        execute(conn, 'UPDATE users SET vending_pin_hash=NULL WHERE user_id=?', (uid,))
+        conn.commit()
+        conn.close()
+        log_audit(session['user_id'], 'VEND_PIN_CLEAR', f'user_id={uid}')
+        return jsonify({'success': True})
+
+    @app.route('/api/vending/admin/pins/generate-missing', methods=['POST'])
+    @login_required
+    @admin_required
+    def admin_generate_missing_pins():
+        """Assign unique PINs to every active brother who does not have one yet."""
+        conn = get_db()
+        rows = fetchall(
+            conn,
+            '''SELECT user_id, username, vending_pin_hash FROM users
+               WHERE is_active=true ORDER BY username''',
+        )
+        created = []
+        try:
+            for row in rows:
+                if row.get('vending_pin_hash'):
+                    continue
+                pin = _generate_unique_pin(conn, exclude_user_id=row['user_id'])
+                execute(
+                    conn,
+                    'UPDATE users SET vending_pin_hash=? WHERE user_id=?',
+                    (hash_pw(pin), row['user_id']),
+                )
+                created.append({'user_id': row['user_id'], 'username': row['username'], 'pin': pin})
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            conn.close()
+            return jsonify({'error': str(e)}), 500
+        conn.close()
+        log_audit(session['user_id'], 'VEND_PIN_BULK', f'created={len(created)}')
+        return jsonify({
+            'success': True,
+            'created': created,
+            'note': 'Copy these PINs now. They are not shown again.',
+        })
 
     @app.route('/vending')
     @setup_gate
